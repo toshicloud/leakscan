@@ -43,3 +43,23 @@ jobs:
           test "$code" -eq 1
           echo "$out" | grep -q "SECRET42"
           printf 'value plain\n' | leakscan text "$d/rules" smoke
+      - name: Wheel install verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/leakscan-wheel-venv"
+          py="$RUNNER_TEMP/leakscan-wheel-venv/bin/python"
+          "$py" -m pip install --quiet --no-deps "$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP"
+          "$py" -c 'import leakscan.scanner as s; assert s.GITHUB_KEY_FILE.is_file(), s.GITHUB_KEY_FILE'
+          d="$(mktemp -d)"
+          mkdir -p "$d/rules"
+          printf 'secret\tSECRET[0-9]+\n' > "$d/rules/patterns.tsv"
+          printf '[]\n' > "$d/rules/private.json"
+          : > "$d/rules/allow.tsv"
+          set +e
+          out="$(printf 'value SECRET42\n' | "$RUNNER_TEMP/leakscan-wheel-venv/bin/leakscan" text "$d/rules" wheel)"
+          code=$?
+          set -e
+          test "$code" -eq 1
+          echo "$out" | grep -q "SECRET42"

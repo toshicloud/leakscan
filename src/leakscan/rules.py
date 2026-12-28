@@ -50,20 +50,27 @@ CONTRACT_PATH = contract_pattern(CONTRACT_PREFIXES)
 
 
 def b64_prefix_sigs(prefixes):
-    """Base64 substrings that appear in any standard base64 encoding of a listed prefix, at any byte alignment."""
+    """Base64 substrings that appear in any standard base64 encoding of a listed prefix, at any byte alignment.
+    Returns None when any prefix has no guaranteed signature for some alignment (0, 1 or 2), so callers fall back
+    to decoding every eligible base64 run instead of skipping unchanged blobs."""
+    prefixes = normalize_prefixes(prefixes)
+    if not prefixes:
+        return ()
     sigs = set()
-    for p in normalize_prefixes(prefixes):
+    for p in prefixes:
         raw = p.encode("utf-8")
         if len(raw) < 3:
-            continue
+            return None
         for r in range(3):
             enc = base64.b64encode(b"\0" * r + raw + b"\0\0")
             g_start = 0 if r == 0 else 1
             g_end = (r + len(raw) - 3) // 3
-            if g_end >= g_start:
-                sig = enc[4 * g_start:4 * (g_end + 1)]
-                if sig:
-                    sigs.add(sig)
+            if g_end < g_start:
+                return None
+            sig = enc[4 * g_start:4 * (g_end + 1)]
+            if not sig:
+                return None
+            sigs.add(sig)
     return tuple(sorted(sigs))
 
 def _lines(text):

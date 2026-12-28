@@ -1,6 +1,7 @@
 """Command line interface for leakscan."""
 
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -83,6 +84,19 @@ class CLIError(Exception):
     pass
 
 
+_KEY_ID = re.compile(r"(?:[0-9A-Fa-f]{16}|[0-9A-Fa-f]{32}|[0-9A-Fa-f]{40}|[0-9A-Fa-f]{64})")
+
+
+def _validate_options(opts):
+    if "gpg_key" in opts and not opts["gpg_key"].strip():
+        raise CLIError("--gpg-key must not be empty")
+    if "merge_key_id" in opts:
+        key_id = opts["merge_key_id"].strip()
+        if not _KEY_ID.fullmatch(key_id):
+            raise CLIError("--merge-key-id must be a hex fingerprint (16, 32, 40 or 64 hex chars)")
+        opts["merge_key_id"] = key_id
+
+
 def parse_args(argv):
     opts = {"show": False, "accept_merge_zone": False}
     positional = []
@@ -111,6 +125,7 @@ def parse_args(argv):
             raise CLIError(f"unknown option: {arg}")
         positional.append(arg)
         i += 1
+    _validate_options(opts)
     return positional, opts
 
 
@@ -134,7 +149,7 @@ def _rules(rules_dir, opts):
 
 
 def _gpg_options(opts):
-    key_file = Path(opts["gpg_key"]) if opts.get("gpg_key") else None
+    key_file = Path(opts["gpg_key"]) if "gpg_key" in opts else None
     return key_file, opts.get("merge_key_id")
 
 

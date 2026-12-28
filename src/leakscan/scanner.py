@@ -113,7 +113,10 @@ def github_signed(data, *, key_file=None, key_id=None):
         return "no gpg on PATH to verify the signature"
     if not key_file.is_file():
         return f"the pinned key file {key_file.name} is missing"
-    with tempfile.TemporaryDirectory(prefix="leakscan-gpg-") as home:
+    # /tmp keeps the GNUPGHOME socket path short on macOS; chmod 0700 keeps gpg quiet about permissions.
+    tmp_root = "/tmp" if os.path.isdir("/tmp") and os.access("/tmp", os.W_OK) else None
+    with tempfile.TemporaryDirectory(prefix="leakscan-gpg-", dir=tmp_root) as home:
+        os.chmod(home, 0o700)
         run = [gpg, "--homedir", home, "--batch", "--no-tty", "--no-autostart", "--no-auto-key-retrieve",
                "--no-permission-warning", "--status-fd", "1"]
         env = {"PATH": os.environ.get("PATH", ""), "GNUPGHOME": home, "LC_ALL": "C"}

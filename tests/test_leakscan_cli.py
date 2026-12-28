@@ -2,7 +2,10 @@
 
 import base64
 
+import pytest
 from _leakscan_helpers import SEED, Repo, cli, make_rules_dir
+
+from leakscan.cli import CLIError, parse_args
 
 
 def make_clean_repo(tmp_path, files):
@@ -59,3 +62,28 @@ def test_cli_invalid_usage_exits_2():
 def test_cli_help_exits_0():
     code, lines, err = cli("--help")
     assert code == 0 and any(row[0] == "usage:" for row in lines)
+
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_cli_rejects_empty_or_whitespace_gpg_key(tmp_path, value):
+    rules_dir = make_rules_dir(tmp_path)
+    code, lines, err = cli("text", rules_dir, "x", "--gpg-key", value, stdin="")
+    assert code == 2 and lines == [] and "--gpg-key" in err
+
+
+@pytest.mark.parametrize("bad", ["", "xyz", "z" * 40, "a" * 39, "ab cd"])
+def test_cli_rejects_invalid_merge_key_id(tmp_path, bad):
+    rules_dir = make_rules_dir(tmp_path)
+    code, lines, err = cli("text", rules_dir, "x", "--merge-key-id", bad, stdin="")
+    assert code == 2 and lines == [] and "--merge-key-id" in err
+
+
+def test_parse_args_accepts_valid_hex_merge_key_id():
+    for good in ("a" * 16, "A1" * 20, "AB" * 32):
+        _, opts = parse_args(["--merge-key-id", good, "text", "rules", "label"])
+        assert opts["merge_key_id"] == good
+    with pytest.raises(CLIError):
+        parse_args(["--merge-key-id", "not-hex"])
+    with pytest.raises(CLIError):
+        parse_args(["--gpg-key", "  "])

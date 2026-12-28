@@ -74,7 +74,7 @@ def scan_blob(rules, sha, ps, data, only=None):
     if only == {"D"}:
         if not rules.tree or not sorted_ps or not _may_have_contract_path(rules, data):
             return
-        # when the prefixes have stable base64 signatures, decode base64 only in blobs that hold one
+        # with complete base64 signatures, decode base64 only in blobs that hold one; otherwise decode unfiltered
         for how, text in decoded(data, b64_sigs=(rules.contract_b64_sigs or None)):
             if not any(p in text for p in rules.contract_prefixes):
                 continue

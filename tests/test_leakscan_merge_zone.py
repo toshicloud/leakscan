@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 import pytest
 from _leakscan_helpers import (
@@ -52,18 +53,39 @@ def gpg_key(tmp_path_factory):
     """A temporary signing key, its exported public key file, and its primary fingerprint."""
     if shutil.which("gpg") is None:
         pytest.skip("gpg is not installed")
-    home = tmp_path_factory.mktemp("gnupg")
+    # Keep GNUPGHOME under /tmp so macOS's 104-byte Unix socket path limit is never hit.
+    temp_root = "/tmp" if os.path.isdir("/tmp") and os.access("/tmp", os.W_OK) else None
+    tmpdir = tempfile.TemporaryDirectory(dir=temp_root, prefix="lsgpg-")
+    home = Path(tmpdir.name)
+    os.chmod(home, 0o700)
     env = {**os.environ, "GNUPGHOME": str(home), "LC_ALL": "C"}
-    gen = _gpg(["--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key",
-                "Test Signer <signer@example.com>", "ed25519", "sign", "never"], env, check=True)
-    assert gen.returncode == 0
-    pub = _gpg(["--export"], env, check=True).stdout
-    key_file = tmp_path_factory.mktemp("key") / "test-key.gpg"
-    key_file.write_bytes(pub)
-    listing = _gpg(["--with-colons", "--list-keys"], env, check=True, text=True).stdout
-    fpr = next(line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:"))
-    return {"home": home, "env": env, "key_file": key_file, "fpr": fpr}
-
+    try:
+        gen = _gpg(["--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key",
+                    "Test Signer <signer@example.com>", "ed25519", "sign", "never"], env)
+        if gen.returncode != 0:
+            pytest.fail(f"gpg --quick-gen-key failed ({gen.returncode}): "
+                        f"{gen.stderr.decode('utf-8', 'replace')}")
+        exp = _gpg(["--export"], env)
+        if exp.returncode != 0:
+            pytest.fail(f"gpg --export failed ({exp.returncode}): "
+                        f"{exp.stderr.decode('utf-8', 'replace')}")
+        key_file = Path(tmp_path_factory.mktemp("key")) / "test-key.gpg"
+        key_file.write_bytes(exp.stdout)
+        listing = _gpg(["--with-colons", "--list-keys"], env, text=True)
+        if listing.returncode != 0:
+            pytest.fail(f"gpg --list-keys failed ({listing.returncode}): {listing.stderr}")
+        fpr = next((line.split(":")[9] for line in listing.stdout.splitlines()
+                    if line.startswith("fpr:")), None)
+        if not fpr:
+            pytest.fail("gpg --list-keys returned no fingerprint")
+        yield {"home": home, "env": env, "key_file": key_file, "fpr": fpr}
+    finally:
+        try:
+            subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"],
+                           capture_output=True, check=False)
+        except OSError:
+            pass
+        tmpdir.cleanup()
 
 def sign_payload(gpg_key, payload):
     out = _gpg(["--pinentry-mode", "loopback", "--passphrase", "", "--detach-sign", "--armor"],
@@ -337,3 +359,13 @@ def test_merge_twin_one_author_and_one_committer_header_pass(seed, rules_dir):
     seed.git("update-ref", "refs/heads/main", sha_)
     assert cli("seed", seed.path, rules_dir, SEED)[0] == 0
     assert seed_on(seed, rules_dir)[0] == 0
+
+def test_github_signed_ignores_a_long_tmpdir(tmp_path, monkeypatch, gpg_key):
+    long_tmp = tmp_path / ("long-" + "x" * 100)
+    long_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(long_tmp))
+    headers = (f"tree {'1' * 40}\nparent {'2' * 40}\nparent {'3' * 40}\n"
+               f"author {SEED} 1795108446 +0100\ncommitter {GH} 1795108446 +0100\n")
+    msg = "Merge pull request #3 from acme/x\n"
+    data = (headers + gpgsig_header(gpg_key, (headers + "\n" + msg).encode()) + "\n" + msg).encode()
+    assert leakscan.github_signed(data, key_file=gpg_key["key_file"], key_id=gpg_key["fpr"]) == ""

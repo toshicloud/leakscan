@@ -89,3 +89,24 @@ def test_rule_d_only_pass_finds_a_base64_cite():
 def test_rule_d_is_disabled_without_contract_prefixes():
     rules = hits_for(b"see contracts/data/missing.json\n", patterns="")
     assert rules.hits == []
+
+
+def test_rule_d_short_prefix_base64_cite_is_found_in_full_and_incremental_scans():
+    # A 3-char prefix has no guaranteed base64 signature at byte offsets 1 and 2; the incremental D pass must fall
+    # back to decoding base64 runs instead of skipping an unchanged blob.
+    cite = b"IGFwaS9taXNzaW5nLmpzb24K"  # base64(" api/missing.json\n")
+    data_map = {
+        "src/cite.txt": cite,
+        "api/other.json": b'{"other": 1}\n',
+        "api/missing.json": b'{"gone": 1}\n',
+    }
+    keys = {path: leakscan.blob_key(data) for path, data in data_map.items()}
+    now_keys = {path: key for path, key in keys.items() if path != "api/missing.json"}
+
+    def scan(tree_keys, base=None):
+        rules = leakscan.Rules(patterns="", private=[], allow="", contract_prefixes="api")
+        leakscan.scan_tree(rules, tree_keys, data_map.__getitem__, base)
+        return rules.hits
+
+    assert ("D", "src/cite.txt:1 (base64)", "api/missing.json") in scan(now_keys)
+    assert ("D", "src/cite.txt:1 (base64)", "api/missing.json") in scan(now_keys, keys)

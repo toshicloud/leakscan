@@ -47,8 +47,8 @@ leakscan identity <repo> <rules-dir> <identity> <commit>...
 | `--show` | Print each match in full (including private tokens). Never use in CI logs. |
 | `--accept-merge-zone` | Allow a GitHub web merge to carry a non-UTC zone (rule Z) when its `gpgsig` verifies offline against the pinned key. |
 | `--contract-prefixes <csv>` | Enable optional rule D for these path prefixes, e.g. `contracts/data,contracts/schemas,contracts/proto,contracts/wire`. Off by default. |
-| `--gpg-key <path>` | Override the pinned OpenPGP key file used by `--accept-merge-zone` (default: bundled `keys/github-web-flow.gpg`). |
-| `--merge-key-id <hex>` | Override the pinned primary key fingerprint used by `--accept-merge-zone`. |
+| `--gpg-key <path>` | Override the pinned OpenPGP key file used by `--accept-merge-zone` (default: bundled `keys/github-web-flow.gpg`); must not be empty. |
+| `--merge-key-id <hex>` | Override the pinned primary key fingerprint used by `--accept-merge-zone` (16, 32, 40 or 64 hex characters). |
 | `--allowlist <path>` | Read allow rows from this file instead of `<rules-dir>/allow.tsv`. |
 | `-h`, `--help` | Show usage. |
 
