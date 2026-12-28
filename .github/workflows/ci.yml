@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Ruff
+        run: ruff check src tests
+      - name: Pytest
+        run: pytest -q
+      - name: CLI help
+        run: leakscan --help
+      - name: CLI smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          mkdir -p "$d/rules"
+          printf 'secret\tSECRET[0-9]+\n' > "$d/rules/patterns.tsv"
+          printf '[]\n' > "$d/rules/private.json"
+          : > "$d/rules/allow.tsv"
+          set +e
+          out="$(printf 'value SECRET42\n' | leakscan text "$d/rules" smoke)"
+          code=$?
+          set -e
+          test "$code" -eq 1
+          echo "$out" | grep -q "SECRET42"
+          printf 'value plain\n' | leakscan text "$d/rules" smoke
